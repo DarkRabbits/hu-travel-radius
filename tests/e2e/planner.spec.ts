@@ -40,6 +40,31 @@ test("changing the time budget and transport mode recalculates results", async (
   await expect(page.getByText("铁路参考时长")).toBeVisible();
 });
 
+test("flight mode shows global destinations with a complete time bill", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "desktop-only interaction");
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "飞机" }).click();
+  await page.getByRole("button", { name: "3天" }).click();
+  await expect(page.getByText("航空参考模型")).toBeVisible();
+  await expect(page.locator(".travel-map__country")).toHaveCount(177);
+  await expect(page.locator(".travel-map__admin1-lines")).toHaveAttribute("data-coverage", "global");
+  const map = page.getByTestId("travel-map");
+  await expect(map).toHaveAttribute("data-zoom", "1");
+  await expect(map).toHaveAttribute("data-camera", "globe");
+  await expect(map).toHaveAttribute("data-projection", "orthographic");
+  await expect(map.locator(".travel-map__globe-surface")).toHaveAttribute("d", /M/);
+  await expect(map.getByText("3D 地球", { exact: true })).toBeVisible();
+
+  const tokyoRow = page.locator(".city-row").filter({ hasText: "东京" }).first();
+  await expect(tokyoRow).toBeVisible();
+  await tokyoRow.click();
+  await expect(page.getByRole("heading", { name: "东京" })).toBeVisible();
+  await expect(page.getByText("航空估算")).toBeVisible();
+  await expect(page.getByText("值机、安检与候机").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /上海机场核验航班/ })).toBeVisible();
+});
+
 test("mobile controls and result sheet remain operable", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "mobile-only interaction");
   await page.goto("/");
@@ -75,12 +100,19 @@ test("custom coordinates can be saved as a favorite origin", async ({ page }, te
   await expect(page.getByText("从自定义出发点出发，至少停留2小时")).toBeVisible();
 });
 
-test("map renders administrative boundaries and supports trackpad gestures", async ({ page }, testInfo) => {
+test("map renders administrative boundaries and scopes trackpad gestures to the map", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop-only interaction");
   await page.goto("/");
 
   const map = page.getByTestId("travel-map");
   const svg = map.locator(":scope > svg");
+  await expect(map.locator(".travel-map__country")).toHaveCount(177);
+  const admin1Boundaries = map.locator(".travel-map__admin1-lines");
+  await expect(admin1Boundaries).toHaveCount(1);
+  await expect(admin1Boundaries).toHaveAttribute("data-coverage", "global");
+  await expect(admin1Boundaries).toHaveAttribute("d", /M/);
+  expect(Number(await admin1Boundaries.getAttribute("data-admin1-units"))).toBeGreaterThan(4500);
+  expect(Number(await admin1Boundaries.getAttribute("data-admin0-units"))).toBeGreaterThan(190);
   await expect(map.locator(".travel-map__province")).toHaveCount(7);
   await expect(map.getByText("江苏")).toBeVisible();
 
@@ -89,19 +121,99 @@ test("map renders administrative boundaries and supports trackpad gestures", asy
   const centerX = bounds!.x + bounds!.width * 0.55;
   const centerY = bounds!.y + bounds!.height * 0.48;
   const initialZoom = Number(await map.getAttribute("data-zoom"));
-  await svg.dispatchEvent("wheel", { deltaY: -24, ctrlKey: true, clientX: centerX, clientY: centerY });
+  const pinchPrevented = await svg.evaluate((element, coordinates) => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      clientX: coordinates.x,
+      clientY: coordinates.y,
+      ctrlKey: true,
+      deltaY: -24,
+    });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, { x: centerX, y: centerY });
+  expect(pinchPrevented).toBe(true);
   await expect.poll(async () => Number(await map.getAttribute("data-zoom"))).toBeGreaterThan(initialZoom);
+  await expect(map).toHaveAttribute("data-navigation", "geographic-pan");
 
+  const rotationBeforeTrackpad = Number(await map.getAttribute("data-rotation-lng"));
   const panBeforeTrackpad = Number(await map.getAttribute("data-pan-x"));
-  await svg.dispatchEvent("wheel", { deltaX: 36, deltaY: 18, clientX: centerX, clientY: centerY });
-  await expect.poll(async () => Number(await map.getAttribute("data-pan-x"))).not.toBe(panBeforeTrackpad);
+  const verticalPanBeforeTrackpad = Number(await map.getAttribute("data-pan-y"));
+  const panPrevented = await svg.evaluate((element, coordinates) => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      clientX: coordinates.x,
+      clientY: coordinates.y,
+      deltaX: 36,
+      deltaY: 18,
+    });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, { x: centerX, y: centerY });
+  expect(panPrevented).toBe(true);
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(rotationBeforeTrackpad);
+  await expect(map).toHaveAttribute("data-pan-x", String(panBeforeTrackpad));
+  await expect(map).toHaveAttribute("data-pan-y", String(verticalPanBeforeTrackpad));
+  await expect.poll(async () => admin1Boundaries.getAttribute("d")).toMatch(/M/);
 
+  const outsidePinchPrevented = await page.locator(".control-panel").evaluate((element) => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      deltaY: -24,
+    });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(outsidePinchPrevented).toBe(false);
+
+  const rotationBeforeDrag = Number(await map.getAttribute("data-rotation-lng"));
   const panBeforeDrag = Number(await map.getAttribute("data-pan-x"));
   await page.mouse.move(bounds!.x + bounds!.width * 0.72, bounds!.y + bounds!.height * 0.68);
   await page.mouse.down();
   await page.mouse.move(bounds!.x + bounds!.width * 0.78, bounds!.y + bounds!.height * 0.68, { steps: 4 });
   await page.mouse.up();
-  await expect.poll(async () => Number(await map.getAttribute("data-pan-x"))).not.toBe(panBeforeDrag);
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(rotationBeforeDrag);
+  await expect(map).toHaveAttribute("data-pan-x", String(panBeforeDrag));
+
+  await page.getByRole("button", { name: "查看全球" }).click();
+  await expect(map).toHaveAttribute("data-zoom", "1");
+  await expect(map).toHaveAttribute("data-camera", "globe");
+  await expect(map).toHaveAttribute("data-globe", "true");
+  await expect(map).toHaveAttribute("data-navigation", "rotate");
+  await expect(admin1Boundaries).toBeVisible();
+  expect(await admin1Boundaries.getAttribute("data-detailed")).toBeNull();
+
+  const globalRotationBefore = Number(await map.getAttribute("data-rotation-lng"));
+  const globalPanBefore = Number(await map.getAttribute("data-pan-x"));
+  const globeWheelPrevented = await svg.evaluate((element, coordinates) => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      clientX: coordinates.x,
+      clientY: coordinates.y,
+      deltaX: 30,
+      deltaY: 0,
+    });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, { x: centerX, y: centerY });
+  expect(globeWheelPrevented).toBe(true);
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(globalRotationBefore);
+  await expect(map).toHaveAttribute("data-pan-x", String(globalPanBefore));
+  await expect.poll(async () => admin1Boundaries.getAttribute("d")).toMatch(/M/);
+
+  const dragRotationBefore = Number(await map.getAttribute("data-rotation-lng"));
+  const globeDragX = bounds!.x + bounds!.width * 0.24;
+  const globeDragY = bounds!.y + bounds!.height * 0.54;
+  await page.mouse.move(globeDragX, globeDragY);
+  await page.mouse.down();
+  await page.mouse.move(globeDragX + 70, globeDragY + 12, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(dragRotationBefore);
 });
 
 test("default view has no serious accessibility violations", async ({ page }, testInfo) => {

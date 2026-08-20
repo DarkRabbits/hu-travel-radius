@@ -9,14 +9,26 @@ export interface RailReference {
   destinationTransferMinutes: number;
 }
 
+export type ShanghaiAirportCode = "PVG" | "SHA";
+
+export interface FlightReference {
+  airportCode: string;
+  airportName: string;
+  shanghaiAirport: ShanghaiAirportCode;
+  airportBufferMinutes: number;
+  destinationTransferMinutes: number;
+  connectionMinutes: number;
+}
+
 export interface City {
   id: string;
   name: string;
   province: string;
   lng: number;
   lat: number;
-  driveMinutes: number;
+  driveMinutes?: number;
   rail?: RailReference;
+  flight?: FlightReference;
 }
 
 const rail = (

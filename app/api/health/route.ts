@@ -8,6 +8,8 @@ export function GET() {
       amapGeocoding: Boolean(process.env.AMAP_WEB_SERVICE_KEY),
       amapMap: Boolean(process.env.NEXT_PUBLIC_AMAP_JS_KEY),
       rail: "reference",
+      flight: "reference",
+      worldMap: "built-in",
     },
   });
 }
