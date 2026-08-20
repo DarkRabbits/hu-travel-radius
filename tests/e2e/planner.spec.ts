@@ -49,7 +49,12 @@ test("flight mode shows global destinations with a complete time bill", async ({
   await expect(page.getByText("航空参考模型")).toBeVisible();
   await expect(page.locator(".travel-map__country")).toHaveCount(177);
   await expect(page.locator(".travel-map__admin1-lines")).toHaveAttribute("data-coverage", "global");
-  await expect(page.getByTestId("travel-map")).toHaveAttribute("data-zoom", "1");
+  const map = page.getByTestId("travel-map");
+  await expect(map).toHaveAttribute("data-zoom", "1");
+  await expect(map).toHaveAttribute("data-camera", "globe");
+  await expect(map).toHaveAttribute("data-projection", "orthographic");
+  await expect(map.locator(".travel-map__globe-surface")).toHaveAttribute("d", /M/);
+  await expect(map.getByText("3D 地球", { exact: true })).toBeVisible();
 
   const tokyoRow = page.locator(".city-row").filter({ hasText: "东京" }).first();
   await expect(tokyoRow).toBeVisible();
@@ -130,8 +135,11 @@ test("map renders administrative boundaries and scopes trackpad gestures to the 
   }, { x: centerX, y: centerY });
   expect(pinchPrevented).toBe(true);
   await expect.poll(async () => Number(await map.getAttribute("data-zoom"))).toBeGreaterThan(initialZoom);
+  await expect(map).toHaveAttribute("data-navigation", "geographic-pan");
 
+  const rotationBeforeTrackpad = Number(await map.getAttribute("data-rotation-lng"));
   const panBeforeTrackpad = Number(await map.getAttribute("data-pan-x"));
+  const verticalPanBeforeTrackpad = Number(await map.getAttribute("data-pan-y"));
   const panPrevented = await svg.evaluate((element, coordinates) => {
     const event = new WheelEvent("wheel", {
       bubbles: true,
@@ -145,7 +153,10 @@ test("map renders administrative boundaries and scopes trackpad gestures to the 
     return event.defaultPrevented;
   }, { x: centerX, y: centerY });
   expect(panPrevented).toBe(true);
-  await expect.poll(async () => Number(await map.getAttribute("data-pan-x"))).not.toBe(panBeforeTrackpad);
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(rotationBeforeTrackpad);
+  await expect(map).toHaveAttribute("data-pan-x", String(panBeforeTrackpad));
+  await expect(map).toHaveAttribute("data-pan-y", String(verticalPanBeforeTrackpad));
+  await expect.poll(async () => admin1Boundaries.getAttribute("d")).toMatch(/M/);
 
   const outsidePinchPrevented = await page.locator(".control-panel").evaluate((element) => {
     const event = new WheelEvent("wheel", {
@@ -159,17 +170,50 @@ test("map renders administrative boundaries and scopes trackpad gestures to the 
   });
   expect(outsidePinchPrevented).toBe(false);
 
+  const rotationBeforeDrag = Number(await map.getAttribute("data-rotation-lng"));
   const panBeforeDrag = Number(await map.getAttribute("data-pan-x"));
   await page.mouse.move(bounds!.x + bounds!.width * 0.72, bounds!.y + bounds!.height * 0.68);
   await page.mouse.down();
   await page.mouse.move(bounds!.x + bounds!.width * 0.78, bounds!.y + bounds!.height * 0.68, { steps: 4 });
   await page.mouse.up();
-  await expect.poll(async () => Number(await map.getAttribute("data-pan-x"))).not.toBe(panBeforeDrag);
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(rotationBeforeDrag);
+  await expect(map).toHaveAttribute("data-pan-x", String(panBeforeDrag));
 
   await page.getByRole("button", { name: "查看全球" }).click();
   await expect(map).toHaveAttribute("data-zoom", "1");
+  await expect(map).toHaveAttribute("data-camera", "globe");
+  await expect(map).toHaveAttribute("data-globe", "true");
+  await expect(map).toHaveAttribute("data-navigation", "rotate");
   await expect(admin1Boundaries).toBeVisible();
   expect(await admin1Boundaries.getAttribute("data-detailed")).toBeNull();
+
+  const globalRotationBefore = Number(await map.getAttribute("data-rotation-lng"));
+  const globalPanBefore = Number(await map.getAttribute("data-pan-x"));
+  const globeWheelPrevented = await svg.evaluate((element, coordinates) => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      clientX: coordinates.x,
+      clientY: coordinates.y,
+      deltaX: 30,
+      deltaY: 0,
+    });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, { x: centerX, y: centerY });
+  expect(globeWheelPrevented).toBe(true);
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(globalRotationBefore);
+  await expect(map).toHaveAttribute("data-pan-x", String(globalPanBefore));
+  await expect.poll(async () => admin1Boundaries.getAttribute("d")).toMatch(/M/);
+
+  const dragRotationBefore = Number(await map.getAttribute("data-rotation-lng"));
+  const globeDragX = bounds!.x + bounds!.width * 0.24;
+  const globeDragY = bounds!.y + bounds!.height * 0.54;
+  await page.mouse.move(globeDragX, globeDragY);
+  await page.mouse.down();
+  await page.mouse.move(globeDragX + 70, globeDragY + 12, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await map.getAttribute("data-rotation-lng"))).not.toBe(dragRotationBefore);
 });
 
 test("default view has no serious accessibility violations", async ({ page }, testInfo) => {
