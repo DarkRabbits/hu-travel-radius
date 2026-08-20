@@ -7,6 +7,7 @@ import {
   CircleHelp,
   MapPinned,
   PanelTopOpen,
+  Plane,
   SlidersHorizontal,
   TrainFront,
 } from "lucide-react";
@@ -20,11 +21,19 @@ import { ElasticSlider } from "./elastic-slider";
 import { OriginPicker } from "./origin-picker";
 import { TravelMap } from "./travel-map";
 
-const QUICK_HOURS = [6, 12, 24, 48, 72];
+const SURFACE_QUICK_HOURS = [6, 12, 24, 48, 72];
+const FLIGHT_QUICK_HOURS = [12, 24, 48, 72, 120, 168];
 const LIVE_ROUTE_CITY_IDS = [...CITIES]
-  .sort((first, second) => first.driveMinutes - second.driveMinutes)
+  .filter((city) => city.driveMinutes !== undefined)
+  .sort((first, second) => (first.driveMinutes ?? 0) - (second.driveMinutes ?? 0))
   .slice(0, 12)
   .map((city) => city.id);
+
+function modeLabel(mode: TransportMode): string {
+  if (mode === "driving") return "自驾";
+  if (mode === "rail") return "高铁·动车";
+  return "飞机";
+}
 
 type RouteStatus = "loading" | "live" | "partial" | "reference";
 
@@ -67,7 +76,7 @@ export function TravelPlanner() {
       ? routeSnapshot.routes
       : EMPTY_LIVE_ROUTES;
   const routeStatus: RouteStatus =
-    mode === "rail"
+    mode !== "driving"
       ? "reference"
       : routeSnapshot.originId === origin.id
         ? routeSnapshot.status
@@ -140,6 +149,7 @@ export function TravelPlanner() {
 
   const handleModeChange = (nextMode: TransportMode) => {
     setMode(nextMode);
+    if (nextMode !== "flight") setTotalHours((current) => Math.min(72, current));
     setSelectedId(null);
   };
 
@@ -155,8 +165,8 @@ export function TravelPlanner() {
   };
 
   const providerLabel =
-    mode === "rail"
-      ? "铁路参考时长"
+    mode !== "driving"
+      ? mode === "rail" ? "铁路参考时长" : "航空参考模型"
       : routeStatus === "loading"
         ? "正在检查路线服务"
         : routeStatus === "live"
@@ -184,7 +194,7 @@ export function TravelPlanner() {
         <aside className="control-panel" data-mobile-open={mobileFiltersOpen || undefined} aria-label="出行条件">
           <div className="control-panel__mobile-heading">
             <div>
-              <strong>{origin.name} · {mode === "driving" ? "自驾" : "高铁"} · {totalHours}小时</strong>
+              <strong>{origin.name} · {modeLabel(mode)} · {totalHours}小时</strong>
               <span>{results.length}个城市可达</span>
             </div>
             <button
@@ -222,6 +232,13 @@ export function TravelPlanner() {
                 >
                   <TrainFront aria-hidden="true" size={18} />高铁·动车
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={mode === "flight"}
+                  onClick={() => handleModeChange("flight")}
+                >
+                  <Plane aria-hidden="true" size={18} />飞机
+                </button>
               </div>
             </fieldset>
 
@@ -229,7 +246,7 @@ export function TravelPlanner() {
               <ElasticSlider
                 value={totalHours}
                 min={6}
-                max={72}
+                max={mode === "flight" ? 168 : 72}
                 label="你一共能安排多久？（含往返）"
                 valueLabel={formatHours(totalHours * 60)}
                 onChange={(value) => {
@@ -238,7 +255,7 @@ export function TravelPlanner() {
                 }}
               />
               <div className="quick-hours" aria-label="常用总时长">
-                {QUICK_HOURS.map((hours) => (
+                {(mode === "flight" ? FLIGHT_QUICK_HOURS : SURFACE_QUICK_HOURS).map((hours) => (
                   <button
                     type="button"
                     key={hours}
@@ -254,7 +271,7 @@ export function TravelPlanner() {
               </div>
             </div>
 
-            {mode === "rail" ? (
+            {mode !== "driving" ? (
               <div className="field-group">
                 <label htmlFor="departure-at">计划出发</label>
                 <input
@@ -263,7 +280,11 @@ export function TravelPlanner() {
                   value={departureAt}
                   onChange={(event) => setDepartureAt(event.target.value)}
                 />
-                <p className="field-hint">用于行程语境；车次和余票仍需在12306核验。</p>
+                <p className="field-hint">
+                  {mode === "rail"
+                    ? "用于行程语境；车次和余票仍需在12306核验。"
+                    : "用于行程语境；航班、票价和入境要求仍需另行核验。"}
+                </p>
               </div>
             ) : null}
 
@@ -293,8 +314,10 @@ export function TravelPlanner() {
             <div className="data-note">
               <CircleHelp aria-hidden="true" size={18} />
               <p>
-                {mode === "rail"
-                  ? "列车与接驳为参考时长，不包含实时余票。"
+                {mode !== "driving"
+                  ? mode === "rail"
+                    ? "列车与接驳为参考时长，不包含实时余票。"
+                    : "航空结果包含机场接驳、候机和返程，不包含实时航班与票价。"
                   : routeStatus === "live"
                     ? "近程城市已采用路线接口，其余结果使用参考时长。"
                     : "未配置地图服务时，使用明确标注的参考驾车时长。"}
@@ -305,10 +328,17 @@ export function TravelPlanner() {
 
         <section className="map-stage" aria-label="可达城市地图">
           <div className="map-stage__summary">
-            <strong>{mode === "driving" ? "自驾" : "高铁·动车"} · {totalHours}小时</strong>
+            <strong>{modeLabel(mode)} · {totalHours}小时</strong>
             <span>从{origin.name}出发，至少停留{minimumStayHours}小时</span>
           </div>
-          <TravelMap key={origin.id} origin={origin} results={results} selectedId={selectedResult?.city.id ?? null} onSelect={handleCitySelect} />
+          <TravelMap
+            key={`${origin.id}-${mode}`}
+            mode={mode}
+            origin={origin}
+            results={results}
+            selectedId={selectedResult?.city.id ?? null}
+            onSelect={handleCitySelect}
+          />
         </section>
 
         <aside

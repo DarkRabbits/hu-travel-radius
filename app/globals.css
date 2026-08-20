@@ -587,7 +587,7 @@ select:focus-visible,
 
 .mode-switch {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
@@ -595,7 +595,7 @@ select:focus-visible,
 }
 
 .mode-switch button {
-  min-height: 40px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -604,7 +604,7 @@ select:focus-visible,
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   transition: color 180ms var(--ease-out), background-color 180ms var(--ease-out);
 }
@@ -729,6 +729,7 @@ select:focus-visible,
 
 .quick-hours {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   margin-top: 12px;
   padding-left: 27px;
@@ -888,6 +889,49 @@ select:focus-visible,
   vector-effect: non-scaling-stroke;
 }
 
+.travel-map__admin1-lines {
+  fill: none;
+  stroke: var(--map-admin);
+  stroke-width: 0.52;
+  opacity: 0.52;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+  transition: opacity 180ms var(--ease-out);
+}
+
+.travel-map__admin1-lines[data-detailed] {
+  opacity: 0.72;
+}
+
+.travel-map__country-lines {
+  fill: none;
+  stroke: var(--map-line);
+  stroke-width: 0.72;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.travel-map__country {
+  fill: var(--map-land);
+  stroke: none;
+  pointer-events: none;
+}
+
+.travel-map__country[data-tone="1"],
+.travel-map__country[data-tone="3"] {
+  fill: var(--map-land-alt);
+}
+
+.travel-map__china-detail {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-out);
+}
+
+.travel-map__china-detail[data-visible] {
+  opacity: 1;
+}
+
 .travel-map__region-outline {
   fill: none;
   stroke: var(--map-line);
@@ -939,6 +983,21 @@ select:focus-visible,
 
 .travel-map__province-label {
   pointer-events: none;
+}
+
+.travel-map__world-label {
+  pointer-events: none;
+}
+
+.travel-map__world-label text {
+  fill: oklch(0.47 0.025 220 / 0.7);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  paint-order: stroke;
+  stroke: var(--map-land);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 
 .travel-map__province-label text {

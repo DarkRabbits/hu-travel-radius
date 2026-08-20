@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, CarFront, CircleAlert, Clock3, TrainFront } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CarFront, CircleAlert, Clock3, Plane, TrainFront } from "lucide-react";
 import type { ShanghaiOrigin } from "@/data/origins";
 import { wgs84ToGcj02 } from "@/lib/geo";
 import { formatDataDate, formatMinutes } from "@/lib/format";
@@ -34,6 +34,18 @@ export function CityDetail({ result, origin, totalMinutes, onBack }: CityDetailP
   const [destinationLng, destinationLat] = wgs84ToGcj02(result.city.lng, result.city.lat);
   const [originLng, originLat] = wgs84ToGcj02(origin.lng, origin.lat);
   const amapLink = `https://uri.amap.com/navigation?from=${originLng.toFixed(6)},${originLat.toFixed(6)},${encodeURIComponent(origin.name)}&to=${destinationLng.toFixed(6)},${destinationLat.toFixed(6)},${encodeURIComponent(result.city.name)}&mode=car&policy=1&src=hu-travel&coordinate=gaode&callnative=0`;
+  const modeIcon = result.mode === "driving"
+    ? <CarFront aria-hidden="true" />
+    : result.mode === "rail"
+      ? <TrainFront aria-hidden="true" />
+      : <Plane aria-hidden="true" />;
+  const sourceLabel = result.source === "amap"
+    ? "高德路线"
+    : result.mode === "rail"
+      ? "时刻参考"
+      : result.mode === "flight"
+        ? "航空估算"
+        : "驾车参考";
 
   return (
     <article className="city-detail">
@@ -47,13 +59,13 @@ export function CityDetail({ result, origin, totalMinutes, onBack }: CityDetailP
           <h2>{result.city.name}</h2>
         </div>
         <span className="source-badge" data-live={result.source === "amap" || undefined}>
-          {result.source === "amap" ? "高德路线" : result.mode === "rail" ? "时刻参考" : "驾车参考"}
+          {sourceLabel}
         </span>
       </header>
 
       <div className="city-detail__summary">
         <div>
-          <span>{result.mode === "driving" ? <CarFront aria-hidden="true" /> : <TrainFront aria-hidden="true" />}</span>
+          <span>{modeIcon}</span>
           <p>预计往返</p>
           <strong>{formatMinutes(result.roundTripMinutes)}</strong>
         </div>
@@ -96,9 +108,13 @@ export function CityDetail({ result, origin, totalMinutes, onBack }: CityDetailP
           <a href={amapLink} target="_blank" rel="noreferrer">
             去高德核验路线<ArrowUpRight aria-hidden="true" size={16} />
           </a>
-        ) : (
+        ) : result.mode === "rail" ? (
           <a href="https://kyfw.12306.cn/index/" target="_blank" rel="noreferrer">
             去12306核验车次<ArrowUpRight aria-hidden="true" size={16} />
+          </a>
+        ) : (
+          <a href="https://www.shairport.com/index.aspx" target="_blank" rel="noreferrer">
+            去上海机场核验航班<ArrowUpRight aria-hidden="true" size={16} />
           </a>
         )}
       </div>
